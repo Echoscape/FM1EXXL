@@ -109,6 +109,13 @@ engine file with `tools/make_engines.py` (for the Force / Gen1, and with `ENGINE
 `.fm1x` into the `FM1EXXL/engines/` folder next to the others. The loader lists it with the rest. Step by step, including
 what can't be converted (`.fwsc` FM-1 flash files, closed-source and MIDI-only firmwares): [docs/ADD_FIRMWARES.md](docs/ADD_FIRMWARES.md).
 
+**Or skip the conversion**: copy the `.rfm1` file itself (from [RemoteFM1FW's releases](https://github.com/Quixotic7/RemoteFM1FW/releases/latest),
+or any `.rfm1` EFM Rack or remotefm1.com plays) into `FM1EXXL/engines/`. The loader lists it with "(RFM1)" after its name,
+and FM1EXXL runs it under the [wasm3](https://github.com/wasm3/wasm3) WebAssembly interpreter. That costs several times the
+CPU of the same firmware as a `.fm1x` (on a computer, wasm3 takes 5 to 25 % of one core per firmware), so on the MPC keep
+it to one or two such machines, and prefer the `.fm1x` when there is one: when a setup or project names a firmware, an `.fm1x`
+of that name is used before an `.rfm1`. Untested on an MPC.
+
 ## Not included
 
 - **Closed source**: Baud Girl FM-1+VA (and any firmware whose source isn't public) can't be built to run natively, so it is
@@ -136,6 +143,8 @@ FM1EXXL is **GPL-3.0-or-later** (`LICENSE`). It includes or builds on:
   code that draws the screens (MIT with credit, `third_party/Pseudo-X-Y-pad-LICENSE.txt`).
 - **mpc-vst-plugins** by sd88me (MIT): the VST2 wrapper and skin tools (`third_party/mpc-vst-plugins/`).
 - **open-mpc/mpc-vst-plugins** packaging tools (MIT): `release.py`, `sdk_zip.py`, `catalog_check.py` (`third_party/mpc-release-tools/`).
+- **wasm3** by Volodymyr Shymanskyy and Steven Massey (MIT): runs `.rfm1` files directly (`third_party/wasm3/`, its `source/`
+  at commit 28ecb9af, unchanged, with its `LICENSE`).
 - **w2c2** by Bastian Mueller (MIT): turns each firmware into C for the Force (`third_party/w2c2-LICENSE.txt`).
 - **Titillium Web** (SIL Open Font License 1.1, `third_party/TitilliumWeb-OFL.txt`).
 

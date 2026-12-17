@@ -26,12 +26,14 @@ COMMON="-O2 -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -DNDEB
 $ZIG c++ $TGT $COMMON -std=gnu++17 -fno-exceptions -fno-rtti -Isrc -Ibuild -I"$MPC_VST/wrapper" -c src/fm1exxl.cc -o $BD/fm1exxl.o
 $ZIG cc $TGT $COMMON -std=gnu11 -Isrc -c src/screens_ovl.c -o $BD/screens_ovl.o
 $ZIG cc $TGT $COMMON -std=gnu11 -Isrc -c src/frame_hook.c -o $BD/frame_hook.o
+$ZIG cc $TGT $COMMON -std=gnu11 -Isrc -c src/rfm1_wasm.c -o $BD/rfm1_wasm.o
+$ZIG cc $TGT $COMMON -std=gnu11 -w -c src/wasm3_unity.c -o $BD/wasm3.o   # .rfm1 files run directly (wasm3, MIT)
 $ZIG cc $TGT $COMMON -std=gnu11 -w -Ibuild -c "$MPC_VST/wrapper/vst2_wrap.c" -o $BD/vst2_wrap.o
 printf '{\n  global: VSTPluginMain;\n  local: *;\n};\n' > $BD/exports.map
 $ZIG c++ $TGT -shared -fPIC -Wl,--no-undefined -Wl,--version-script=$BD/exports.map -Wl,--gc-sections -Wl,-s \
-  $BD/fm1exxl.o $BD/screens_ovl.o $BD/frame_hook.o $BD/vst2_wrap.o -lm -ldl -lpthread -o $BD/fm1exxl.so
+  $BD/fm1exxl.o $BD/screens_ovl.o $BD/frame_hook.o $BD/rfm1_wasm.o $BD/wasm3.o $BD/vst2_wrap.o -lm -ldl -lpthread -o $BD/fm1exxl.so
 # the thread bodies must be in the binary (a compiler dropping code after undefined behaviour is what broke XYZ 0.0.1)
-for s in "FM1EXXL screens starting" "FM1EXXL's page found" "fm1x_engine" "PLACES" "frame mode"; do
+for s in "FM1EXXL screens starting" "FM1EXXL's page found" "fm1x_engine" "PLACES" "frame mode" "rfm1_labels_epoch"; do
   grep -q "$s" $BD/fm1exxl.so || { echo "missing in fm1exxl.so: $s"; exit 1; }
 done
 PKGROOT=build/package; [ "$ARCH" = aarch64 ] && PKGROOT=build/package-aarch64

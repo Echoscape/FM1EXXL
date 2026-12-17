@@ -744,10 +744,17 @@ static bool find_slug(const std::string &d, const std::string &file, int depth, 
 }
 
 /* where an engine is, by its file name: the path it came from, the folders engines were loaded from before, the plugin's
- * own engines folder, and an FM1EXXL folder on any drive (a few levels deep) */
+ * own engines folder, and an FM1EXXL folder on any drive (a few levels deep). An engine file (.fm1x) is looked for first,
+ * then the firmware's .rfm1 (run under wasm3, rfm1_wasm.c): the same firmware, the native one faster. */
+static std::string resolve_ext(Plug *s, const std::string &slug, const char *ext);
 static std::string resolve(Plug *s, const std::string &slug, const std::string &hint) {
-    std::string file = slug + ".fm1x", out;
-    if (!hint.empty() && is_file(hint) && ends_with(hint, file.c_str())) return hint;
+    if (!hint.empty() && is_file(hint) && (ends_with(hint, (slug + ".fm1x").c_str()) || ends_with(hint, (slug + ".rfm1").c_str())))
+        return hint;
+    std::string out = resolve_ext(s, slug, ".fm1x");
+    return out.empty() ? resolve_ext(s, slug, ".rfm1") : out;
+}
+static std::string resolve_ext(Plug *s, const std::string &slug, const char *ext) {
+    std::string file = slug + ext, out;
     std::vector<std::string> roots;
     FILE *f = fopen((s->dir + "/user/engine_folders.txt").c_str(), "r");
     if (f) {
@@ -897,8 +904,8 @@ static void do_list(Plug *s, const std::string &d, bool setups) {
                     v.push_back({upper(n), p, 0});
                     continue;
                 }
-                if (!setups && ends_with(n, ".fm1x")) {
-                    Entry en{engine_display(n.substr(0, n.size() - 5)), p, 1};
+                if (!setups && (ends_with(n, ".fm1x") || ends_with(n, ".rfm1"))) {   /* .rfm1: run under wasm3 */
+                    Entry en{engine_display(n.substr(0, n.size() - 5)) + (ends_with(n, ".rfm1") ? " (RFM1)" : ""), p, 1};
                     find_cover(d, n.substr(0, n.size() - 5), en);
                     v.push_back(en);
                 }
