@@ -8,10 +8,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <unistd.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include "engine_api.h"
+#include "rfm1_wasm.h"
 
 #define FW_LCD_PX (240 * 240)
 
@@ -22,6 +24,9 @@ struct Fw {
     int L[34] = {0};
     int panel = 0, pcm = 0, flash_size = 0, ms = 0;
     int64_t gen = 0;
+    uint32_t has_bits = 0;   /* which optional exports this firmware has (bit FN_xxx) */
+    bool wasm = false;       /* an .rfm1 run under wasm3 (rfm1_wasm.c) rather than a native .fm1x */
+    bool has(int fn) const { return (has_bits >> fn) & 1; }
     char slug[96] = {0}, name[64] = {0}, path[600] = {0}, err[160] = {0};
 
     ~Fw() {
@@ -41,6 +46,8 @@ struct Fw {
      * MPC (32-bit armv7 / 64-bit aarch64) is named as such. Each failure is written to <cache_dir>/../load.log. */
     bool open(const char *file, const char *cache_dir = nullptr) {
         snprintf(path, sizeof path, "%s", file);
+        const size_t fl = strlen(file);
+        if (fl > 5 && !strcasecmp(file + fl - 5, ".rfm1")) return open_rfm1(file, cache_dir);
         {   /* the right pack for this MPC? (ELF class: 1 = 32-bit, 2 = 64-bit) */
             unsigned char h[5] = {0};
             int fd = ::open(file, O_RDONLY);
@@ -99,7 +106,37 @@ struct Fw {
         if (dot) *dot = 0;
         in = api->create();
         if (!in) { snprintf(err, sizeof err, "the firmware would not start"); return false; }
+        for (int f = 0; f < FN_COUNT; f++) if (api->has(f)) has_bits |= 1u << f;
         return true;
+    }
+
+    /* an .rfm1 file (a firmware's WebAssembly host build, as RemoteFM1FW releases them): read whole, run under wasm3 */
+    bool open_rfm1(const char *file, const char *cache_dir) {
+        FILE *f = fopen(file, "rb");
+        uint8_t *b = nullptr;
+        long n = -1;
+        if (f && !fseek(f, 0, SEEK_END)) n = ftell(f);
+        if (f && n > 8 && n < 64L * 1024 * 1024 && !fseek(f, 0, SEEK_SET) && (b = (uint8_t *)malloc((size_t)n)) &&
+            fread(b, 1, (size_t)n, f) != (size_t)n) { free(b); b = nullptr; }
+        if (f) fclose(f);
+        if (!b) { snprintf(err, sizeof err, "can't read the .rfm1 file"); log_fail(cache_dir, file, err); return false; }
+        api = rfm1_wasm_api();
+        in = rfm1_wasm_create(b, (uint32_t)n, &has_bits, err, (int)sizeof err);
+        free(b);
+        if (!in) { log_fail(cache_dir, file, err); return false; }
+        wasm = true;
+        const char *base = strrchr(file, '/');
+        snprintf(slug, sizeof slug, "%s", base ? base + 1 : file);
+        char *dot = strrchr(slug, '.');
+        if (dot) *dot = 0;
+        snprintf(name, sizeof name, "%.63s", slug);   /* the firmware's own name and version replace it as it boots */
+        return true;
+    }
+    void cstr(int off, char *out, int n) {
+        uint32_t size = mem_size();
+        int k = 0;
+        while (off > 0 && k < n - 1 && (uint32_t)(off + k) < size && mem()[off + k] >= 32 && mem()[off + k] < 127) { out[k] = (char)mem()[off + k]; k++; }
+        out[k] = 0;
     }
 
     static void log_fail(const char *cache_dir, const char *file, const char *why) {
@@ -132,6 +169,12 @@ struct Fw {
         int desc = call(FN_GET, 6);
         if (!desc) { snprintf(err, sizeof err, "unsupported firmware"); return false; }
         panel = geti(desc + L[30]);
+        if (wasm) {   /* an .rfm1 names itself: "FELUCCA 1.8.4" */
+            char nm[40], ver[20];
+            cstr(geti(desc + L[20]), nm, sizeof nm);
+            cstr(geti(desc + L[21]), ver, sizeof ver);
+            if (nm[0]) snprintf(name, sizeof name, "%s%s%s", nm, ver[0] ? " " : "", ver);
+        }
         static const char staged[] = "fm1core:staged";
         int addr = call(FN_ALLOC, (int)sizeof staged);
         if (!addr) { snprintf(err, sizeof err, "no memory"); return false; }
@@ -199,10 +242,10 @@ struct Fw {
         const uint8_t *p = mem() + panel + L[11];
         for (int i = 0; i < FW_LCD_PX; i++) out[i] = (uint16_t)(p[i * 2] << 8 | p[i * 2 + 1]);
     }
-    int labels_epoch() { return api->has(FN_LABELS_EPOCH) ? call(FN_LABELS_EPOCH) : 0; }
+    int labels_epoch() { return has(FN_LABELS_EPOCH) ? call(FN_LABELS_EPOCH) : 0; }
     void label(int role, char *out, int n) {
         out[0] = 0;
-        if (!api->has(FN_LABEL)) return;
+        if (!has(FN_LABEL)) return;
         int p = call(FN_LABEL, role);
         uint32_t size = mem_size();
         if (p <= 0 || (uint32_t)p >= size) return;
@@ -215,7 +258,7 @@ struct Fw {
     bool flash_copy(uint8_t **out, uint32_t *n) {
         *out = nullptr; *n = 0;
         if (dead() || flash_size <= 0) return false;
-        if (api->has(FN_RACK_SYNC)) call(FN_RACK_SYNC); else if (api->has(FN_FLASH_SYNC)) call(FN_FLASH_SYNC);
+        if (has(FN_RACK_SYNC)) call(FN_RACK_SYNC); else if (has(FN_FLASH_SYNC)) call(FN_FLASH_SYNC);
         uint32_t a = (uint32_t)call(FN_FLASH), size = mem_size();
         if (!a || a > size || (uint32_t)flash_size > size - a) return false;
         uint8_t *b = (uint8_t *)malloc((size_t)flash_size);

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.14 (unreleased): .rfm1 files load directly. Not yet tested on a device
+
+- A firmware's `.rfm1` file (its WebAssembly host build, as RemoteFM1FW releases it) can go into `FM1EXXL/engines/` as it
+  is: the loader lists it with "(RFM1)" and runs it under the wasm3 interpreter (MIT, `third_party/wasm3/`), behind the same
+  engine table as an `.fm1x` (`src/rfm1_wasm.c`). Slower than a native engine (several times the CPU), so for firmwares
+  without an `.fm1x`. A setup or project that names a firmware still takes its `.fm1x` first, then its `.rfm1`.
+- Which optional exports a firmware has (labels, rack sync) is now kept per firmware, since an `.rfm1` says it per file.
+- Checked on a computer: Felucca 1.8.4, ChoralRoot 0.46 and Chipbox 1.5.5 boot, draw their screens and give their flash
+  for saving; ChoralRoot and Chipbox sound from a key. Felucca only sounds while the key's held bit is set: `Fw::key()` sets
+  the tap bit (layout entry 3) only, which ChoralRoot and Chipbox take but Felucca does not. Not changed here. Both packages
+  build.
+
 ## 0.1.13 (2026-12-07): MPC 3: tapping a screen no longer hides it; no clicks from level and pan. Tested on a Gen2 MPC (aarch64) with MPC OS 3.11 beta, 2026-12-07
 
 - The 4 screens on the SCREENS page were also buttons (tap a screen to select its machine). On an MPC 3 the tap drew the
